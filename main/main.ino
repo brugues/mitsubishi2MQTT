@@ -3356,16 +3356,37 @@ void loop()
       hp.sync();
     }
     // check mqtt status and retry
-    if (wifiConnected and (!mqtt_connected || !mqttClient->connected()) and millis() > mqtt_reconnect_timeout) // retry to connect mqtt
+    if (wifiConnected and mqttClient != nullptr and (!mqtt_connected || !mqttClient->connected()) and millis() > mqtt_reconnect_timeout) // retry to connect mqtt
     {
-      mqtt_reconnect_timeout = millis() + MQTT_RECONNECT_INTERVAL_MS; // only retry next 5 seconds to prevent crash
-      if (mqttClient != nullptr)
+      if (mqttClient->disconnected())
       {
+        mqtt_force_close_retries = 0;
+        mqtt_reconnect_timeout = millis() + MQTT_RECONNECT_INTERVAL_MS; // only retry next 10 seconds to prevent crash
 #ifdef ESP32
         xTimerStart(mqttReconnectTimer, 0);
 #else
         mqttConnect();
 #endif
+      }
+      else if (++mqtt_force_close_retries > MQTT_MAX_FORCE_CLOSE_RETRIES)
+      {
+        // The client never got back to 'disconnected', its state machine is stuck (most
+        // likely in disconnectingTcp2 waiting on a transport that never reports closed).
+        // It cannot be rebuilt from here without deleting a client whose task is still
+        // running, so restart the board instead.
+        ESP_LOGE(TAG, "MQTT client stuck, restarting");
+        mqtt_force_close_retries = 0;
+        mqtt_reconnect_timeout = millis() + MQTT_RECONNECT_INTERVAL_MS;
+        sendRebootRequest(5);
+      }
+      else
+      {
+        // connect() is a no-op unless the client is fully disconnected, so
+        // force-close stuck/half-open states before retrying
+        mqttClient->disconnect(true);
+        // check back soon for the 'disconnected' state instead of burning a full
+        // retry interval on the force close
+        mqtt_reconnect_timeout = millis() + MQTT_FORCE_CLOSE_RETRY_INTERVAL_MS;
       }
     }
   }
@@ -3375,12 +3396,13 @@ void loop()
   }
   if (!captive and mqtt_config)
   {
-#ifdef ESP8266
     if (mqttClient != nullptr)
     {
+      // Drive the MQTT state machine from the main loop on all platforms. In async
+      // mode it otherwise only advances on async_tcp events, which can be starved
+      // when the board is idle, leaving a dead broker connection unnoticed.
       mqttClient->loop();
     }
-#endif
     if (wifiConnected && mqtt_connected)
     {
       sendKeepAlive();
@@ -3507,6 +3529,7 @@ void onMqttConnect(bool sessionPresent)
 {
   ESP_LOGD(TAG, "Connected to MQTT. Session present: %d", sessionPresent);
   mqtt_connected = true;
+  mqtt_force_close_retries = 0;
 
   mqttClient->subscribe(ha_system_set_topic.c_str(), 1);
   mqttClient->subscribe(ha_system_setting_request.c_str(), 1);
