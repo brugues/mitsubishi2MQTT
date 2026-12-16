@@ -196,6 +196,7 @@ static const char *const TAG = "mitsu_cn105";
 unsigned long wifi_timeout;
 unsigned long wifi_reconnect_timeout;
 unsigned long mqtt_reconnect_timeout;
+uint8_t mqtt_force_close_retries;
 
 String hostname = "";
 String ap_ssid;
@@ -288,6 +289,8 @@ const PROGMEM uint32_t WIFI_RECONNECT_INTERVAL_MS = 10000;     // 10 seconds
 const PROGMEM uint32_t CHECK_REMOTE_TEMP_INTERVAL_MS = 300000; // 5 minutes
 const PROGMEM uint32_t MQTT_RETRY_INTERVAL_MS = 1000;          // 1 second
 const PROGMEM uint32_t MQTT_RECONNECT_INTERVAL_MS = 10000;     // 10 seconds
+const PROGMEM uint32_t MQTT_FORCE_CLOSE_RETRY_INTERVAL_MS = 5000; // 5 seconds, check back after a force close instead of waiting a full retry interval
+const PROGMEM uint8_t MQTT_MAX_FORCE_CLOSE_RETRIES = 12;       // give up on the stuck client after about a minute
 const PROGMEM uint32_t REBOOT_REQUEST_INTERVAL_MS = 1000;      // 1 seconds
 const PROGMEM uint32_t HP_RETRY_INTERVAL_MS = 1000;            // 1 second
 const PROGMEM uint32_t HP_MAX_RETRIES = 10;                    // Double the interval between retries up to this many times, then keep retrying forever at that maximum interval.
